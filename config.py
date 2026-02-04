@@ -44,8 +44,6 @@ CONTACT_URL_PATTERNS = [
     # Tier 1: Most common (~80% of sites use one of these)
     "/contact",
     "/inquiry",
-    "/contact/",
-    "/inquiry/",
     # Tier 2: Japanese patterns
     "/toiawase",
     "/otoiawase",
@@ -149,9 +147,9 @@ PAGE_LOAD_TIMEOUT = 10  # Ultra-short timeout - move on quickly if page is slow
 ELEMENT_WAIT_TIMEOUT = 5  # Fast cycling - no waiting
 FORM_SUBMIT_TIMEOUT = 20  # Keep reasonable for form submission
 
-# Inquiry page search limits - FAST CYCLE: try few patterns, skip quickly
-MAX_DIRECT_INQUIRY_URL_ATTEMPTS = 4  # Only try top 4 URL patterns (contact, inquiry, etc.)
-MAX_INQUIRY_LINK_ATTEMPTS = 3  # Only try top 3 links if direct URLs fail
+# Inquiry page search limits - balanced speed vs accuracy
+MAX_DIRECT_INQUIRY_URL_ATTEMPTS = 8  # Try top 8 URL patterns for better detection
+MAX_INQUIRY_LINK_ATTEMPTS = 5  # Try top 5 links if direct URLs fail
 
 # Retry settings
 MAX_RETRIES = 1  # Allow 1 retry for better success rate

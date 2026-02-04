@@ -280,18 +280,20 @@ class FormDetector:
     
     def find_inquiry_page(self, start_url: str, direct_mode: bool = False) -> Tuple[bool, str, str]:
         """
-        開始URLからお問い合わせ/連絡先ページを検索 - ULTRA FAST VERSION
+        開始URLからお問い合わせ/連絡先ページを検索 - BALANCED VERSION
         
-        超高速方式:
-        1. 直接URLパターンをFIRSTに試行（/contact, /inquiry等）← 最速！
+        バランス方式（速度 + 精度）:
+        1. 直接URLパターンをFIRSTに試行（config.CONTACT_URL_PATTERNSから）
         2. ホームページ上のリンクを検索（フォールバック）
-        3. 見つからなければ即スキップ
+        3. 見つからなければスキップ
+        
+        各ページで完全なフォーム検出ヒューリスティックを使用
         
         戻り値: (成功, お問い合わせURL, 理由)
         """
         from urllib.parse import urlparse, urljoin
         
-        logger.info(f"[FIND_INQUIRY] 超高速検索開始: {start_url}")
+        logger.info(f"[FIND_INQUIRY] 検索開始: {start_url}")
         
         # Direct mode: treat URL as inquiry page directly
         if direct_mode:
@@ -313,12 +315,12 @@ class FormDetector:
         except Exception:
             site_root = start_url
         
-        # === STEP 1: Try direct URL patterns FIRST (FASTEST!) ===
-        # Most sites use /contact, /inquiry, /toiawase - try these immediately
-        logger.info(f"[FIND_INQUIRY] Step1: 直接URLパターンを試行中（最速！）...")
+        # === STEP 1: Try direct URL patterns FIRST ===
+        # Use patterns from config, limited by MAX_DIRECT_INQUIRY_URL_ATTEMPTS
+        logger.info(f"[FIND_INQUIRY] Step1: 直接URLパターンを試行中...")
         
-        direct_patterns = ["/contact", "/contact/", "/inquiry", "/inquiry/", 
-                          "/toiawase", "/otoiawase", "/お問い合わせ", "/お問合せ"]
+        max_direct = getattr(config, 'MAX_DIRECT_INQUIRY_URL_ATTEMPTS', 8)
+        direct_patterns = config.CONTACT_URL_PATTERNS[:max_direct]
         
         for pattern in direct_patterns:
             # Check for skip request
@@ -332,24 +334,33 @@ class FormDetector:
             if self.controller.navigate(candidate_url):
                 cand_current = self.controller.get_current_url()
                 
-                # Check if page exists (not 404/error) and has inquiry-related content
+                # Check if page exists (not 404/error)
                 if cand_current and not self._is_error_page(cand_current):
-                    # Quick check: URL pattern match or has form elements
+                    # 1) URL pattern match or Google Form
                     if self._is_inquiry_page(cand_current) or self._is_google_form(cand_current):
-                        logger.info(f"[FIND_INQUIRY] 直接URLから発見: {cand_current}")
+                        logger.info(f"[FIND_INQUIRY] 直接URLから発見（URLパターン一致）: {cand_current}")
                         return True, cand_current, f"直接URL: {pattern}"
                     
-                    # Check for form elements (quick check)
+                    # 2) FULL heuristic check - detect actual contact form fields
                     try:
-                        form_elements = self._quick_form_check()
-                        if form_elements:
-                            logger.info(f"[FIND_INQUIRY] フォーム発見: {cand_current}")
+                        form_elements = self.get_form_fields()
+                        if form_elements and len(form_elements) > 0:
+                            if self._has_contact_form_fields(form_elements):
+                                logger.info(f"[FIND_INQUIRY] 直接URLから発見（フォーム検出）: {cand_current}")
+                                return True, cand_current, f"直接URL: {pattern}"
+                    except Exception as e:
+                        logger.debug(f"[FIND_INQUIRY] フォーム検出エラー: {e}")
+                    
+                    # 3) Fallback: quick JS check
+                    try:
+                        if self._quick_form_check():
+                            logger.info(f"[FIND_INQUIRY] 直接URLから発見（簡易チェック）: {cand_current}")
                             return True, cand_current, f"直接URL: {pattern}"
                     except Exception:
                         pass
         
-        # === STEP 2: Navigate to start URL and look for links ===
-        logger.info(f"[FIND_INQUIRY] Step2: 開始URLに移動してリンクを検索中...")
+        # === STEP 2: Navigate to start URL and check it ===
+        logger.info(f"[FIND_INQUIRY] Step2: 開始URLをチェック中...")
         
         if self._is_skip_requested():
             logger.info(f"[FIND_INQUIRY] スキップ要求を検出")
@@ -361,7 +372,7 @@ class FormDetector:
         
         current_url = self.controller.get_current_url()
         
-        # Quick check - is current page already an inquiry page?
+        # Check if current page is already an inquiry page
         if self._is_google_form(current_url):
             logger.info(f"[FIND_INQUIRY] Googleフォームを検出！")
             return True, current_url, "Googleフォーム"
@@ -370,19 +381,29 @@ class FormDetector:
             logger.info(f"[FIND_INQUIRY] 現在のURLは既にお問い合わせページ！")
             return True, current_url, "開始ページがお問い合わせページ"
         
+        # Check start page for contact form (full heuristic)
+        try:
+            form_elements = self.get_form_fields()
+            if form_elements and len(form_elements) > 0:
+                if self._has_contact_form_fields(form_elements):
+                    logger.info(f"[FIND_INQUIRY] 開始ページでフォームを検出！")
+                    return True, current_url, "開始ページにフォーム検出"
+        except Exception as e:
+            logger.debug(f"[FIND_INQUIRY] 開始ページフォーム検出エラー: {e}")
+        
         # Check for skip request
         if self._is_skip_requested():
             logger.info(f"[FIND_INQUIRY] スキップ要求を検出")
             return False, "", getattr(config, 'REASON_SKIPPED_BY_USER', config.REASON_INQUIRY_NOT_FOUND)
         
-        # === STEP 3: Search for contact links (using fast JavaScript method) ===
-        logger.info(f"[FIND_INQUIRY] Step3: お問い合わせリンクを高速検索中...")
+        # === STEP 3: Search for contact links ===
+        logger.info(f"[FIND_INQUIRY] Step3: お問い合わせリンクを検索中...")
         
         contact_links = self._fast_find_contact_links()
         
         if contact_links:
             logger.info(f"[FIND_INQUIRY] {len(contact_links)}件のリンクを発見、試行中...")
-            max_link_attempts = getattr(config, 'MAX_INQUIRY_LINK_ATTEMPTS', 3)
+            max_link_attempts = getattr(config, 'MAX_INQUIRY_LINK_ATTEMPTS', 5)
             
             for href in contact_links[:max_link_attempts]:
                 # Check for skip request
@@ -393,19 +414,31 @@ class FormDetector:
                 logger.info(f"[FIND_INQUIRY] リンクを試行: {href}")
                 if self.controller.navigate(href):
                     nav_url = self.controller.get_current_url()
+                    
+                    # 1) URL pattern or Google Form check
                     if self._is_inquiry_page(nav_url) or self._is_google_form(nav_url):
-                        logger.info(f"[FIND_INQUIRY] お問い合わせページを発見: {nav_url}")
+                        logger.info(f"[FIND_INQUIRY] リンクからお問い合わせページを発見: {nav_url}")
                         return True, nav_url, f"リンクで発見"
                     
-                    # Quick form check
+                    # 2) FULL heuristic check
+                    try:
+                        form_elements = self.get_form_fields()
+                        if form_elements and len(form_elements) > 0:
+                            if self._has_contact_form_fields(form_elements):
+                                logger.info(f"[FIND_INQUIRY] リンクからフォームを発見: {nav_url}")
+                                return True, nav_url, f"リンクで発見"
+                    except Exception as e:
+                        logger.debug(f"[FIND_INQUIRY] リンクフォーム検出エラー: {e}")
+                    
+                    # 3) Fallback: quick JS check
                     try:
                         if self._quick_form_check():
-                            logger.info(f"[FIND_INQUIRY] フォーム発見: {nav_url}")
+                            logger.info(f"[FIND_INQUIRY] リンクからフォーム発見（簡易）: {nav_url}")
                             return True, nav_url, f"リンクで発見"
                     except Exception:
                         pass
         
-        # === NOT FOUND - fail fast ===
+        # === NOT FOUND ===
         logger.warning(f"[FIND_INQUIRY] お問い合わせページが見つかりませんでした")
         return False, "", config.REASON_INQUIRY_NOT_FOUND
     
