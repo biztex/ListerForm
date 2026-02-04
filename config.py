@@ -145,8 +145,8 @@ CAPTCHA_KEYWORDS = [
 ]
 
 # Timeout settings (seconds) - FAST CYCLE: fail fast, move on quickly
-PAGE_LOAD_TIMEOUT = 15  # Short timeout - if page doesn't load in 15s, it's broken or too slow
-ELEMENT_WAIT_TIMEOUT = 8  # Reduced for faster cycling
+PAGE_LOAD_TIMEOUT = 10  # Ultra-short timeout - move on quickly if page is slow
+ELEMENT_WAIT_TIMEOUT = 5  # Fast cycling - no waiting
 FORM_SUBMIT_TIMEOUT = 20  # Keep reasonable for form submission
 
 # Inquiry page search limits - FAST CYCLE: try few patterns, skip quickly
