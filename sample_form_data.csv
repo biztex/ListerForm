@@ -1,0 +1,14 @@
+Field Name,Value,Description,Required
+Company Name,株式会社サンプル,会社名,Yes
+Department,営業部,部署名,No
+担当者氏名（姓・名）,山田 太郎,担当者の氏名（姓と名を合わせて入力）,No
+フリガナ（セイ・メイ）,ヤマダ タロウ,フリガナ（セイとメイを合わせて入力）,No
+Email,contact@sample.co.jp,メールアドレス,Yes
+Phone,03-1234-5678,電話番号,No
+Company URL,https://www.sample.co.jp,会社のホームページURL,No
+Postal Code,100-0001,郵便番号,No
+Prefecture,東京都,都道府県,No
+City,千代田区,市区町村,No
+Address,千代田1-1-1,住所の詳細,No
+Subject,お問い合わせ,件名,No
+Message,お世話になります。【company】の山田と申します。貴社のサービスについてお問い合わせさせていただきます。詳細な資料をご送付いただけますでしょうか。よろしくお願いいたします。,問い合わせメッセージ（【company】タグを使用可）,Yes

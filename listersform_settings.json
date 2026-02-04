@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "config": {
+    "parallel_count": 1,
+    "direct_mode": false,
+    "headless": false,
+    "duplicate_check": true,
+    "time_restriction_enabled": false,
+    "time_restriction_start": "21:00",
+    "time_restriction_end": "07:00",
+    "day_restriction_enabled": false,
+    "day_restriction_days": [
+      5,
+      6
+    ]
+  },
+  "form_data": {
+    "company_name": "株式会社ウェブリカ",
+    "department": "営業部",
+    "full_name": "石塚直樹",
+    "full_name_kana": "いしづかなおき",
+    "last_name": "直樹",
+    "first_name": "石塚",
+    "last_name_kana": "なおき",
+    "first_name_kana": "いしづか",
+    "email": "contact@webrica.jp",
+    "phone": "453056551",
+    "url": "",
+    "postal_code": "2310007",
+    "prefecture": "神奈川県",
+    "city": "横浜市中区",
+    "address": "神奈川県横浜市中区弁天通2-25-401",
+    "subject": "お問い合わせ",
+    "message": "よこはましなかくべんてんどおり"
+  },
+  "common_message": "どうぞよろしくお願いします。"
+}

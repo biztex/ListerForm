@@ -1,0 +1,116 @@
+==========================================
+ListersForm - Sample Form Data
+==========================================
+
+This file shows example values for form data fields.
+Copy these values into the "Edit Form Data & Message" dialog.
+
+==========================================
+REQUIRED FIELDS (必須項目)
+==========================================
+
+Company Name (会社名) *:
+  株式会社サンプル
+
+Email (メールアドレス) *:
+  contact@sample.co.jp
+
+Message (メッセージ) *:
+  お世話になります。
+  【company】の山田と申します。
+  貴社のサービスについてお問い合わせさせていただきます。
+  詳細な資料をご送付いただけますでしょうか。
+  よろしくお願いいたします。
+
+==========================================
+OPTIONAL FIELDS (任意項目)
+==========================================
+
+Department (部署):
+  営業部
+
+担当者氏名（姓・名）:
+  山田 太郎
+  ※ 姓と名を合わせて入力（例：山田 太郎）
+
+フリガナ（セイ・メイ）:
+  ヤマダ タロウ
+  ※ セイとメイを合わせて入力（例：ヤマダ タロウ）
+
+Phone (電話番号):
+  03-1234-5678
+
+Company URL (会社URL):
+  https://www.sample.co.jp
+
+Postal Code (郵便番号):
+  100-0001
+
+Prefecture (都道府県):
+  東京都
+
+City (市区町村):
+  千代田区
+
+Address (住所):
+  千代田1-1-1
+
+Subject (件名):
+  お問い合わせ
+
+==========================================
+MESSAGE TEMPLATE EXAMPLES
+==========================================
+
+Example 1: Simple Inquiry
+--------------------------
+お世話になります。
+【company】の山田と申します。
+貴社のサービスについてお問い合わせさせていただきます。
+詳細な資料をご送付いただけますでしょうか。
+よろしくお願いいたします。
+
+Example 2: Partnership Inquiry
+--------------------------------
+お世話になります。
+【company】の山田と申します。
+貴社との業務提携の可能性についてお問い合わせさせていただきます。
+ご都合の良い日時に打ち合わせの機会をいただけますでしょうか。
+よろしくお願いいたします。
+
+Example 3: Product Inquiry
+---------------------------
+お世話になります。
+【company】の山田と申します。
+貴社の製品について詳細をお聞かせいただきたく、お問い合わせいたします。
+カタログや見積もりをご送付いただけますでしょうか。
+よろしくお願いいたします。
+
+==========================================
+【company】TAG USAGE
+==========================================
+
+The 【company】tag in your message will be replaced:
+
+If CSV Column B has value:
+  CSV: https://example.com,株式会社Example
+  Message: 【company】の山田と申します。
+  Result: 株式会社Exampleの山田と申します。
+
+If CSV Column B is empty:
+  CSV: https://example.com,
+  Message: 【company】の山田と申します。
+  Result: 【company】の山田と申します。
+  (Tag remains unchanged)
+
+==========================================
+NOTES
+==========================================
+
+- Fields marked with * are required
+- 担当者氏名 and フリガナ are combined fields (姓・名 together)
+- Message can use 【company】tag for dynamic replacement
+- Keep messages professional and concise
+- Avoid overly sales-oriented language
+
+==========================================
