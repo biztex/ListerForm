@@ -336,28 +336,33 @@ class FormDetector:
                 
                 # Check if page exists (not 404/error)
                 if cand_current and not self._is_error_page(cand_current):
-                    # 1) URL pattern match or Google Form
-                    if self._is_inquiry_page(cand_current) or self._is_google_form(cand_current):
-                        logger.info(f"[FIND_INQUIRY] 直接URLから発見（URLパターン一致）: {cand_current}")
-                        return True, cand_current, f"直接URL: {pattern}"
+                    # Google Form is special - always accept
+                    if self._is_google_form(cand_current):
+                        logger.info(f"[FIND_INQUIRY] Googleフォームを発見: {cand_current}")
+                        return True, cand_current, f"Googleフォーム"
                     
-                    # 2) FULL heuristic check - detect actual contact form fields
+                    # ALWAYS verify actual form exists on page (don't trust URL alone!)
+                    # 1) FULL heuristic check - detect actual contact form fields
                     try:
                         form_elements = self.get_form_fields()
                         if form_elements and len(form_elements) > 0:
                             if self._has_contact_form_fields(form_elements):
                                 logger.info(f"[FIND_INQUIRY] 直接URLから発見（フォーム検出）: {cand_current}")
                                 return True, cand_current, f"直接URL: {pattern}"
+                            else:
+                                logger.debug(f"[FIND_INQUIRY] {cand_current} にフォーム要素があるが、お問い合わせフォームではない")
                     except Exception as e:
                         logger.debug(f"[FIND_INQUIRY] フォーム検出エラー: {e}")
                     
-                    # 3) Fallback: quick JS check
+                    # 2) Fallback: quick JS check (if full heuristic didn't find form)
                     try:
                         if self._quick_form_check():
                             logger.info(f"[FIND_INQUIRY] 直接URLから発見（簡易チェック）: {cand_current}")
                             return True, cand_current, f"直接URL: {pattern}"
                     except Exception:
                         pass
+                    
+                    logger.debug(f"[FIND_INQUIRY] {cand_current} にフォームが見つかりません")
         
         # === STEP 2: Navigate to start URL and check it ===
         logger.info(f"[FIND_INQUIRY] Step2: 開始URLをチェック中...")
@@ -372,16 +377,12 @@ class FormDetector:
         
         current_url = self.controller.get_current_url()
         
-        # Check if current page is already an inquiry page
+        # Google Form is special - always accept
         if self._is_google_form(current_url):
             logger.info(f"[FIND_INQUIRY] Googleフォームを検出！")
             return True, current_url, "Googleフォーム"
         
-        if self._is_inquiry_page(current_url):
-            logger.info(f"[FIND_INQUIRY] 現在のURLは既にお問い合わせページ！")
-            return True, current_url, "開始ページがお問い合わせページ"
-        
-        # Check start page for contact form (full heuristic)
+        # Check start page for contact form (ALWAYS verify form exists!)
         try:
             form_elements = self.get_form_fields()
             if form_elements and len(form_elements) > 0:
@@ -390,6 +391,14 @@ class FormDetector:
                     return True, current_url, "開始ページにフォーム検出"
         except Exception as e:
             logger.debug(f"[FIND_INQUIRY] 開始ページフォーム検出エラー: {e}")
+        
+        # Fallback: quick JS check for start page
+        try:
+            if self._quick_form_check():
+                logger.info(f"[FIND_INQUIRY] 開始ページでフォームを検出（簡易）！")
+                return True, current_url, "開始ページにフォーム検出"
+        except Exception:
+            pass
         
         # Check for skip request
         if self._is_skip_requested():
@@ -415,12 +424,13 @@ class FormDetector:
                 if self.controller.navigate(href):
                     nav_url = self.controller.get_current_url()
                     
-                    # 1) URL pattern or Google Form check
-                    if self._is_inquiry_page(nav_url) or self._is_google_form(nav_url):
-                        logger.info(f"[FIND_INQUIRY] リンクからお問い合わせページを発見: {nav_url}")
-                        return True, nav_url, f"リンクで発見"
+                    # Google Form is special - always accept
+                    if self._is_google_form(nav_url):
+                        logger.info(f"[FIND_INQUIRY] Googleフォームを発見: {nav_url}")
+                        return True, nav_url, f"Googleフォーム"
                     
-                    # 2) FULL heuristic check
+                    # ALWAYS verify actual form exists (don't trust URL alone!)
+                    # 1) FULL heuristic check
                     try:
                         form_elements = self.get_form_fields()
                         if form_elements and len(form_elements) > 0:
@@ -430,13 +440,15 @@ class FormDetector:
                     except Exception as e:
                         logger.debug(f"[FIND_INQUIRY] リンクフォーム検出エラー: {e}")
                     
-                    # 3) Fallback: quick JS check
+                    # 2) Fallback: quick JS check
                     try:
                         if self._quick_form_check():
                             logger.info(f"[FIND_INQUIRY] リンクからフォーム発見（簡易）: {nav_url}")
                             return True, nav_url, f"リンクで発見"
                     except Exception:
                         pass
+                    
+                    logger.debug(f"[FIND_INQUIRY] {nav_url} にフォームが見つかりません")
         
         # === NOT FOUND ===
         logger.warning(f"[FIND_INQUIRY] お問い合わせページが見つかりませんでした")
