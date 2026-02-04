@@ -22,6 +22,20 @@ class FormDetector:
     def __init__(self, controller: ChromeController):
         self.controller = controller
         self._filled_fields = set()  # Track which fields have been filled
+        self._skip_check_callback = None  # Callback to check if skip was requested
+    
+    def set_skip_check_callback(self, callback):
+        """
+        Set a callback function that returns True if skip was requested.
+        This allows the search loop to be interrupted by user action.
+        """
+        self._skip_check_callback = callback
+    
+    def _is_skip_requested(self) -> bool:
+        """Check if skip was requested (via callback)"""
+        if self._skip_check_callback:
+            return self._skip_check_callback()
+        return False
     
     def _fill_split_fields(self, elements: List, form_data: Dict[str, str]) -> int:
         """
@@ -266,102 +280,150 @@ class FormDetector:
     
     def find_inquiry_page(self, start_url: str, direct_mode: bool = False) -> Tuple[bool, str, str]:
         """
-        開始URLからお問い合わせ/連絡先ページを検索
+        開始URLからお問い合わせ/連絡先ページを検索 - FAST CYCLE VERSION
+        
+        高速サイクル方式:
+        1. 現在のページにフォームがあるか素早くチェック
+        2. ページ上のリンクを検索（最も確実な方法）
+        3. 直接URLパターンを数個だけ試行（/contact, /inquiry等）
+        4. 見つからなければ即スキップ
+        
         戻り値: (成功, お問い合わせURL, 理由)
         """
-        logger.info(f"[FIND_INQUIRY] お問い合わせページの検索を開始: {start_url}")
-        logger.info(f"[FIND_INQUIRY] ダイレクトモード: {direct_mode}")
-        exploration_log = []  # 「どのページを見て」「どのリンクを辿ろうとしたか」の簡易ログ
+        from urllib.parse import urlparse, urljoin
         
+        logger.info(f"[FIND_INQUIRY] 高速検索開始: {start_url}")
+        
+        # Direct mode: treat URL as inquiry page directly
         if direct_mode:
-            # Treat start_url as inquiry page directly
-            logger.info(f"[FIND_INQUIRY] ダイレクトモードが有効 - URLを直接お問い合わせページとして扱います")
+            logger.info(f"[FIND_INQUIRY] ダイレクトモード - URLを直接お問い合わせページとして扱います")
             if self.controller.navigate(start_url):
-                logger.info(f"[FIND_INQUIRY] ダイレクトモードで正常に移動しました")
                 return True, start_url, "ダイレクトモード"
             else:
-                logger.error(f"[FIND_INQUIRY] ダイレクトモードでの移動に失敗しました")
                 return False, "", config.REASON_INQUIRY_NOT_FOUND
         
-        # Navigate to start URL
-        logger.info(f"[FIND_INQUIRY] ステップ1: 開始URLに移動中: {start_url}")
+        # === STEP 1: Navigate to start URL ===
+        logger.info(f"[FIND_INQUIRY] Step1: 開始URLに移動中...")
         if not self.controller.navigate(start_url):
-            logger.error(f"[FIND_INQUIRY] 開始URLへの移動に失敗しました")
+            logger.error(f"[FIND_INQUIRY] 開始URLへの移動に失敗")
             return False, "", config.REASON_INQUIRY_NOT_FOUND
         
-        # Check if current page is already inquiry page
-        logger.info(f"[FIND_INQUIRY] ステップ2: 現在のURLが既にお問い合わせページかチェック中")
+        # Check for skip request
+        if self._is_skip_requested():
+            logger.info(f"[FIND_INQUIRY] スキップ要求を検出")
+            return False, "", getattr(config, 'REASON_SKIPPED_BY_USER', config.REASON_INQUIRY_NOT_FOUND)
+        
         current_url = self.controller.get_current_url()
-        logger.debug(f"[FIND_INQUIRY] 現在のURL: {current_url}")
-        exploration_log.append({"page": current_url, "action": "start", "via": "start_url"})
+        
+        # === STEP 2: Quick check - is current page already an inquiry page? ===
+        logger.info(f"[FIND_INQUIRY] Step2: 現在のページをチェック中...")
         
         # Check if it's a Google Form
         if self._is_google_form(current_url):
-            logger.info(f"[FIND_INQUIRY] Googleフォームを検出しました！")
+            logger.info(f"[FIND_INQUIRY] Googleフォームを検出！")
             return True, current_url, "Googleフォーム"
         
+        # Check URL pattern
         if self._is_inquiry_page(current_url):
-            logger.info(f"[FIND_INQUIRY] 現在のURLは既にお問い合わせページです！")
+            logger.info(f"[FIND_INQUIRY] 現在のURLは既にお問い合わせページ！")
             return True, current_url, "開始ページがお問い合わせページ"
         
-        # Check if current page contains form elements (even if URL doesn't match patterns)
-        logger.info(f"[FIND_INQUIRY] ステップ2b: 現在のページにフォーム要素があるかチェック中...")
+        # Quick form element check
         form_elements = self.get_form_fields()
         if form_elements and len(form_elements) > 0:
-            # Check if it looks like a contact form (has typical contact form fields)
-            has_contact_fields = self._has_contact_form_fields(form_elements)
-            if has_contact_fields:
-                logger.info(f"[FIND_INQUIRY] 現在のページにフォーム要素を{len(form_elements)}個発見！お問い合わせフォームとして扱います")
-                return True, current_url, f"フォーム要素を検出（{len(form_elements)}個のフィールド）"
-            else:
-                logger.debug(f"[FIND_INQUIRY] フォーム要素はありますが、お問い合わせフォームの特徴が少ないため、リンクを検索します")
-        else:
-            logger.debug(f"[FIND_INQUIRY] 現在のページにフォーム要素が見つかりませんでした。リンクを検索中...")
+            if self._has_contact_form_fields(form_elements):
+                logger.info(f"[FIND_INQUIRY] 現在のページにフォーム要素を{len(form_elements)}個発見！")
+                return True, current_url, f"フォーム要素を検出（{len(form_elements)}個）"
         
-        # Step 3: Try direct URL candidates like /contact, /inquiry from site root (limited to avoid unbounded search)
-        max_direct = getattr(config, 'MAX_DIRECT_INQUIRY_URL_ATTEMPTS', 15)
-        direct_patterns = config.CONTACT_URL_PATTERNS[:max_direct]
-        logger.info(f"[FIND_INQUIRY] ステップ3: 代表的なお問い合わせURLパターンへの直接アクセスを試行中（最大{len(direct_patterns)}件）")
-        from urllib.parse import urlparse, urljoin
+        # Get site root for direct URL attempts
         try:
             parsed = urlparse(current_url or start_url)
             site_root = f"{parsed.scheme}://{parsed.netloc}"
         except Exception:
-            site_root = current_url or start_url
-        tried_direct = []
-        for pattern in direct_patterns:
-            candidate_url = urljoin(site_root, pattern)
-            tried_direct.append(candidate_url)
-            logger.info(f"[FIND_INQUIRY] 直接候補URLを試行: {candidate_url}")
-            exploration_log.append({"page": candidate_url, "action": "try_direct_candidate", "via": pattern})
-            if self.controller.navigate(candidate_url):
-                cand_current = self.controller.get_current_url()
-                if self._is_inquiry_page(cand_current) or self._is_google_form(cand_current):
-                    logger.info(f"[FIND_INQUIRY] 直接候補URLからお問い合わせページを発見: {cand_current}")
-                    return True, cand_current, f"直接URL候補から発見: {pattern}"
-            logger.debug(f"[FIND_INQUIRY] 直接候補URLへのアクセスに失敗、次の候補を試行します")
-            # 戻る (check return value to avoid issues)
-            if not self.controller.navigate(start_url):
-                logger.warning(f"[FIND_INQUIRY] 開始URLへの復帰に失敗しました: {start_url}")
+            site_root = start_url
         
-        # Step 4: Find links to inquiry pages on the current page
-        logger.info(f"[FIND_INQUIRY] ステップ4: ページ上の連絡先/お問い合わせリンクを検索中")
+        # === STEP 3: Look for contact links on page FIRST (most reliable) ===
+        logger.info(f"[FIND_INQUIRY] Step3: ページ上のお問い合わせリンクを検索中...")
+        
+        # Check for skip request
+        if self._is_skip_requested():
+            logger.info(f"[FIND_INQUIRY] スキップ要求を検出")
+            return False, "", getattr(config, 'REASON_SKIPPED_BY_USER', config.REASON_INQUIRY_NOT_FOUND)
+        
         all_links = self.controller.find_links_with_keywords(
             config.CONTACT_KEYWORDS + config.CONTACT_URL_PATTERNS
         )
         
-        # Also try to find links in navigation menus (header/footer)
-        logger.info(f"[FIND_INQUIRY] ステップ4b: ナビゲーションメニュー内のリンクを検索中")
+        # Also check navigation menus
         nav_links = self._find_nav_menu_links()
         if nav_links:
-            logger.info(f"[FIND_INQUIRY] ナビゲーションメニューから{len(nav_links)}件のリンクを発見")
             all_links.extend(nav_links)
         
-        # Filter and score links to reduce false positives
-        # Prioritize links that are more likely to be inquiry pages
-        scored_links = []
-        seen_hrefs = set()  # Avoid duplicates
-        for text, href in all_links:
+        # Score and sort links
+        scored_links = self._score_contact_links(all_links)
+        
+        # Try top links (limited)
+        max_link_attempts = getattr(config, 'MAX_INQUIRY_LINK_ATTEMPTS', 3)
+        links_to_try = scored_links[:max_link_attempts]
+        
+        if links_to_try:
+            logger.info(f"[FIND_INQUIRY] {len(links_to_try)}件のリンクを試行中...")
+            for text, href in links_to_try:
+                # Check for skip request
+                if self._is_skip_requested():
+                    logger.info(f"[FIND_INQUIRY] スキップ要求を検出")
+                    return False, "", getattr(config, 'REASON_SKIPPED_BY_USER', config.REASON_INQUIRY_NOT_FOUND)
+                
+                logger.info(f"[FIND_INQUIRY] リンクを試行: {href}")
+                if self.controller.navigate(href):
+                    # Quick form check (no retries for speed)
+                    form_elements = self.get_form_fields()
+                    if form_elements and len(form_elements) > 0:
+                        if self._has_contact_form_fields(form_elements) or self._is_inquiry_page(self.controller.get_current_url()):
+                            logger.info(f"[FIND_INQUIRY] お問い合わせページを発見: {href}")
+                            return True, href, f"リンクで発見: {text}"
+                # Don't navigate back - just try next link directly
+        
+        # === STEP 4: Try direct URL patterns (only top few) ===
+        logger.info(f"[FIND_INQUIRY] Step4: 直接URLパターンを試行中...")
+        
+        max_direct = getattr(config, 'MAX_DIRECT_INQUIRY_URL_ATTEMPTS', 4)
+        direct_patterns = config.CONTACT_URL_PATTERNS[:max_direct]
+        
+        for pattern in direct_patterns:
+            # Check for skip request
+            if self._is_skip_requested():
+                logger.info(f"[FIND_INQUIRY] スキップ要求を検出")
+                return False, "", getattr(config, 'REASON_SKIPPED_BY_USER', config.REASON_INQUIRY_NOT_FOUND)
+
+            candidate_url = urljoin(site_root, pattern)
+            logger.info(f"[FIND_INQUIRY] 直接URL試行: {candidate_url}")
+            
+            if self.controller.navigate(candidate_url):
+                cand_current = self.controller.get_current_url()
+                
+                # Check if we landed on an inquiry page
+                if self._is_inquiry_page(cand_current) or self._is_google_form(cand_current):
+                    # Verify it has a form
+                    form_elements = self.get_form_fields()
+                    if form_elements and len(form_elements) > 0:
+                        logger.info(f"[FIND_INQUIRY] 直接URLから発見: {cand_current}")
+                        return True, cand_current, f"直接URL: {pattern}"
+            # Don't navigate back - just try next pattern directly
+        
+        # === NOT FOUND - fail fast ===
+        logger.warning(f"[FIND_INQUIRY] お問い合わせページが見つかりませんでした")
+        return False, "", config.REASON_INQUIRY_NOT_FOUND
+    
+    def _score_contact_links(self, links: List[Tuple[str, str]]) -> List[Tuple[str, str]]:
+        """
+        リンクをスコアリングして並べ替え
+        戻り値: (テキスト, href)のリスト（スコア順）
+        """
+        scored = []
+        seen_hrefs = set()
+        
+        for text, href in links:
             if href in seen_hrefs:
                 continue
             seen_hrefs.add(href)
@@ -370,102 +432,43 @@ class FormDetector:
             text_lower = text.lower()
             href_lower = href.lower()
             
-            # Higher score for URL patterns that match inquiry patterns
+            # High score for URL patterns
+            high_priority_patterns = ["/contact", "/inquiry", "/toiawase", "/otoiawase"]
+            for pattern in high_priority_patterns:
+                if pattern in href_lower:
+                    score += 20
+                    break
+            
+            # Medium score for other contact patterns
             for pattern in config.CONTACT_URL_PATTERNS:
                 if pattern in href_lower:
                     score += 10
                     break
             
-            # Higher score for specific inquiry keywords in text
+            # Score for text keywords
             strong_keywords = ["お問い合わせ", "問い合わせ", "contact", "inquiry", "お問合せ"]
             for kw in strong_keywords:
                 if kw in text_lower:
-                    score += 5
+                    score += 15
                     break
             
-            # Lower score for links that might be false positives
-            # BUT only if they don't also contain inquiry-related keywords
-            false_positive_patterns = ["blog", "news", "article", "product"]
-            inquiry_patterns_in_url = ["contact", "inquiry", "toiawase", "otoiawase", "form", "問い合わせ", "問合せ", "お問い合わせ"]
-            has_inquiry_pattern = any(ip in href_lower for ip in inquiry_patterns_in_url)
+            # Penalize false positives
+            false_positive_patterns = ["blog", "news", "article", "product", "shop", "cart"]
+            inquiry_patterns = ["contact", "inquiry", "toiawase", "form", "問い合わせ"]
+            has_inquiry = any(ip in href_lower for ip in inquiry_patterns)
             
-            if not has_inquiry_pattern:
+            if not has_inquiry:
                 for fp in false_positive_patterns:
                     if fp in href_lower:
-                        score -= 5
+                        score -= 20
                         break
             
-            # Check if link is in footer/header (more likely to be navigation)
-            # This is a heuristic - we can't easily check DOM position, so we rely on URL patterns
-            
-            scored_links.append((score, text, href))
+            if score >= 0:
+                scored.append((score, text, href))
         
         # Sort by score (highest first)
-        scored_links.sort(key=lambda x: x[0], reverse=True)
-        links = [(text, href) for score, text, href in scored_links if score >= 0]  # Filter out negative scores
-        
-        if not links:
-            logger.warning(f"[FIND_INQUIRY] ページ上でお問い合わせページのリンクが見つかりませんでした（またはフィルタリングで除外）")
-            # Dump exploration log to help later verification
-            if exploration_log:
-                logger.info("[FIND_INQUIRY] 探索ログ（最大N件）:")
-                for entry in exploration_log[:20]:
-                    logger.info(f"  - page={entry['page']} action={entry['action']} via={entry.get('via', '')}")
-            return False, "", config.REASON_INQUIRY_EXPLORATION_LOGGED
-        
-        # Try matching links (prioritized by score); limit attempts to avoid unbounded search
-        max_link_attempts = getattr(config, 'MAX_INQUIRY_LINK_ATTEMPTS', 15)
-        links_to_try = links[:max_link_attempts]
-        if len(links) > max_link_attempts:
-            logger.info(f"[FIND_INQUIRY] ステップ5: 一致するリンクを{len(links)}件発見、上位{max_link_attempts}件を試行します")
-        else:
-            logger.info(f"[FIND_INQUIRY] ステップ5: 一致するリンクを{len(links_to_try)}件発見（スコア順）、順次試行中")
-        for text, href in links_to_try:
-            logger.info(f"[FIND_INQUIRY] 移動を試行中: {href} (リンクテキストで発見: '{text}')")
-            exploration_log.append({"page": href, "action": "try_link", "via": text})
-            if self.controller.navigate(href):
-                # Validate that the target page actually has a form
-                # Retry multiple times for dynamically loaded forms
-                logger.info(f"[FIND_INQUIRY] ページへの移動に成功、フォーム要素の存在を確認中: {href}")
-                
-                form_elements = None
-                max_form_retries = 3
-                for retry in range(max_form_retries):
-                    form_elements = self.get_form_fields()
-                    if form_elements and len(form_elements) > 0:
-                        break
-                    if retry < max_form_retries - 1:
-                        logger.debug(f"[FIND_INQUIRY] フォーム要素が見つかりません、{retry + 1}秒後に再試行... ({retry + 1}/{max_form_retries})")
-                        import time
-                        time.sleep(1)
-                
-                if form_elements and len(form_elements) > 0:
-                    # Check if it looks like a contact form
-                    has_contact_fields = self._has_contact_form_fields(form_elements)
-                    if has_contact_fields or self._is_inquiry_page(self.controller.get_current_url()):
-                        logger.info(f"[FIND_INQUIRY] お問い合わせページを確認: {href} (フォーム要素{len(form_elements)}個)")
-                        return True, href, f"リンクで発見: {text}"
-                    else:
-                        logger.warning(f"[FIND_INQUIRY] フォーム要素はありますが、お問い合わせフォームの特徴が少ないため、次のリンクを試行します")
-                        # Go back to start URL to try next link
-                        if not self.controller.navigate(start_url):
-                            logger.warning(f"[FIND_INQUIRY] 開始URLへの復帰に失敗しました")
-                        continue
-                else:
-                    logger.warning(f"[FIND_INQUIRY] フォーム要素が見つかりませんでした（{max_form_retries}回試行）、次のリンクを試行します")
-                    # Go back to start URL to try next link
-                    if not self.controller.navigate(start_url):
-                        logger.warning(f"[FIND_INQUIRY] 開始URLへの復帰に失敗しました")
-                    continue
-            else:
-                logger.warning(f"[FIND_INQUIRY] 移動に失敗: {href}、次のリンクを試行中...")
-        
-        logger.error(f"[FIND_INQUIRY] すべてのリンクナビゲーション試行が失敗しました")
-        if exploration_log:
-            logger.info("[FIND_INQUIRY] 探索ログ（最大N件）:")
-            for entry in exploration_log[:20]:
-                logger.info(f"  - page={entry['page']} action={entry['action']} via={entry.get('via', '')}")
-        return False, "", config.REASON_INQUIRY_EXPLORATION_LOGGED
+        scored.sort(key=lambda x: x[0], reverse=True)
+        return [(text, href) for score, text, href in scored]
     
     def _is_inquiry_page(self, url: str) -> bool:
         """URLがお問い合わせページのように見えるかチェック"""

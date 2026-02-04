@@ -416,6 +416,15 @@ class AutomationEngine:
             
             detector = FormDetector(controller)
             
+            # Set skip check callback so detector can check for skip during search
+            # The callback consumes (clears) the flag when it detects a skip
+            def _check_and_consume_skip():
+                if self.skip_requested:
+                    self.skip_requested = False  # Consume the flag
+                    return True
+                return False
+            detector.set_skip_check_callback(_check_and_consume_skip)
+            
             # Try primary URL first
             self.log(f"  [2/6] お問い合わせページを検索中...")
             logger.info(f"[PROCESS_TARGET] ステップ 2/6: お問い合わせページを検索中 (direct_mode={self.config['direct_mode']})")
@@ -434,10 +443,19 @@ class AutomationEngine:
             if not success:
                 logger.error(f"[PROCESS_TARGET] お問い合わせページの検索に失敗: {reason}")
                 
-                # お問い合わせページが存在しない/見つからない場合は「失敗」ではなく「スキップ」として扱う
-                if reason in (config.REASON_INQUIRY_NOT_FOUND, config.REASON_INQUIRY_EXPLORATION_LOGGED):
+                # スキップ理由のリスト（フォーム未検出、探索失敗、ユーザー操作）
+                skip_reasons = [
+                    config.REASON_INQUIRY_NOT_FOUND,
+                    config.REASON_INQUIRY_EXPLORATION_LOGGED,
+                    getattr(config, 'REASON_SKIPPED_BY_USER', None),
+                ]
+                
+                if reason in skip_reasons:
                     self.log(f"  ⊘ {reason}")
-                    self.log("  → お問い合わせフォームが見つからなかったため、このサイトはスキップします")
+                    if reason == getattr(config, 'REASON_SKIPPED_BY_USER', None):
+                        self.log("  → ユーザー操作によりスキップしました")
+                    else:
+                        self.log("  → お問い合わせフォームが見つからなかったため、このサイトはスキップします")
                     result_type = config.RESULT_SKIPPED
                 else:
                     self.log(f"  ✗ {reason}")

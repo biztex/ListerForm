@@ -38,38 +38,31 @@ CONTACT_KEYWORDS = [
     "お問い合わせする", "問い合わせる", "相談する",
 ]
 
-# Contact/Inquiry URL patterns - ENHANCED with more comprehensive patterns
+# Contact/Inquiry URL patterns - ORDERED BY FREQUENCY (most common first)
+# Fast-cycle approach: try most likely patterns first, skip quickly if not found
 CONTACT_URL_PATTERNS = [
-    # Standard patterns
-    "/contact", "/inquiry", "/ask", "/form", "/toiawase",
-    "/お問い合わせ", "/問い合わせ", "/contact-us", "/contact_us", "/問合せ",
-    "/contact/index.html", "/inquiry/index.html",
-    # Additional common patterns
-    "/contactus", "/enquiry", "/support", "/help",
-    "/contact.html", "/inquiry.html", "/form.html", "/toiawase.html",
-    "/contact/form", "/inquiry/form", "/contact/input",
-    "/otoiawase", "/お問合せ", "/お問合わせ",
-    # Japanese romanization variants
-    "/otoiawase", "/toiawase", "/renraku",
-    # Subdirectory patterns
-    "/company/contact", "/about/contact", "/info/contact",
-    "/corporate/contact", "/jp/contact", "/ja/contact",
-    # CMS patterns
-    "/contact-form", "/inquiry-form", "/mail-form",
-    "/mailform", "/contactform", "/inquiryform",
-    # Additional Japanese patterns
-    "/soudan", "/相談", "/資料請求", "/shiryou",
-    "/request", "/feedback", "/message",
-    # WordPress/CMS common patterns
-    "/contact-2", "/contact-3", "/page/contact",
-    "/pages/contact", "/forms/contact",
-    # Support patterns
-    "/support/contact", "/help/contact", "/customer/contact",
-    "/service/contact", "/sales/contact",
-    # Mail patterns
-    "/mail", "/email", "/send", "/sendmail",
-    # Index patterns
-    "/contact/", "/inquiry/", "/form/",
+    # Tier 1: Most common (~80% of sites use one of these)
+    "/contact",
+    "/inquiry",
+    "/contact/",
+    "/inquiry/",
+    # Tier 2: Japanese patterns
+    "/toiawase",
+    "/otoiawase",
+    "/お問い合わせ",
+    "/問い合わせ",
+    # Tier 3: Common variations
+    "/contact-us",
+    "/contact_us",
+    "/contactus",
+    "/contact.html",
+    # Tier 4: Less common (rarely needed due to link-based search)
+    "/form",
+    "/enquiry",
+    "/お問合せ",
+    "/問合せ",
+    "/support",
+    "/help",
 ]
 
 # Form field selection rules - ENHANCED with more options
@@ -151,14 +144,14 @@ CAPTCHA_KEYWORDS = [
     "私はロボットではありません", "I'm not a robot",
 ]
 
-# Timeout settings (seconds)
-PAGE_LOAD_TIMEOUT = 90  # Increased from 60 to handle slow-loading pages
-ELEMENT_WAIT_TIMEOUT = 15  # Increased from 10 for dynamic content
-FORM_SUBMIT_TIMEOUT = 20  # Increased from 15 for slow form processing
+# Timeout settings (seconds) - FAST CYCLE: fail fast, move on quickly
+PAGE_LOAD_TIMEOUT = 15  # Short timeout - if page doesn't load in 15s, it's broken or too slow
+ELEMENT_WAIT_TIMEOUT = 8  # Reduced for faster cycling
+FORM_SUBMIT_TIMEOUT = 20  # Keep reasonable for form submission
 
-# Inquiry page search limits (prevent unbounded / effectively infinite search)
-MAX_DIRECT_INQUIRY_URL_ATTEMPTS = 15  # Max direct URL patterns to try (e.g. /contact, /inquiry)
-MAX_INQUIRY_LINK_ATTEMPTS = 15  # Max links to try when following contact links from a page
+# Inquiry page search limits - FAST CYCLE: try few patterns, skip quickly
+MAX_DIRECT_INQUIRY_URL_ATTEMPTS = 4  # Only try top 4 URL patterns (contact, inquiry, etc.)
+MAX_INQUIRY_LINK_ATTEMPTS = 3  # Only try top 3 links if direct URLs fail
 
 # Retry settings
 MAX_RETRIES = 1  # Allow 1 retry for better success rate
