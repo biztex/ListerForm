@@ -25,6 +25,7 @@ class ChromeController:
         self.driver: Optional[webdriver.Chrome] = None
         self.headless = headless
         self.wait: Optional[WebDriverWait] = None
+        self._temp_user_data_dir: Optional[str] = None  # For cleanup
         
     def start(self) -> bool:
         """Chromeドライバーを初期化"""
@@ -33,11 +34,16 @@ class ChromeController:
             if self.headless:
                 chrome_options.add_argument('--headless')
             
-            # Security and stability options
+            # Security and stability options - ENHANCED to prevent crashes
             chrome_options.add_argument('--no-sandbox')
             chrome_options.add_argument('--disable-dev-shm-usage')
             chrome_options.add_argument('--disable-blink-features=AutomationControlled')
-            chrome_options.add_experimental_option("excludeSwitches", ["enable-automation"])
+            chrome_options.add_argument('--remote-debugging-port=0')  # Use random port to avoid conflicts
+            chrome_options.add_argument('--disable-crash-reporter')  # Disable crash reporter
+            chrome_options.add_argument('--disable-infobars')  # Disable infobars
+            chrome_options.add_argument('--disable-browser-side-navigation')  # Helps with stability
+            chrome_options.add_argument('--disable-features=VizDisplayCompositor')  # Stability fix
+            chrome_options.add_experimental_option("excludeSwitches", ["enable-automation", "enable-logging"])
             chrome_options.add_experimental_option('useAutomationExtension', False)
             
             # Performance optimization options (to speed up Chrome startup)
@@ -61,16 +67,26 @@ class ChromeController:
             chrome_options.add_argument('--allow-running-insecure-content')  # Allow insecure content
             chrome_options.add_argument('--disable-web-security')  # Disable web security (for testing)
             
-            # Use temp directory for user data (create if doesn't exist)
+            # DON'T use custom user-data-dir - let Chrome manage its own temp profile
+            # This avoids conflicts with crashed sessions and locked directories
+            # Chrome will automatically use a fresh profile each time
             import tempfile
             import os
-            temp_user_data = os.path.join(tempfile.gettempdir(), 'chrome_user_data_listersform')
+            import shutil
+            
+            # Clean up old temp directories from previous sessions (best effort)
             try:
-                os.makedirs(temp_user_data, exist_ok=True)
-                chrome_options.add_argument(f'--user-data-dir={temp_user_data}')
+                import glob
+                old_dirs = glob.glob(os.path.join(tempfile.gettempdir(), 'chrome_listersform_*'))
+                for old_dir in old_dirs:
+                    try:
+                        shutil.rmtree(old_dir, ignore_errors=True)
+                    except Exception:
+                        pass
             except Exception:
-                # If can't create temp dir, skip this option
                 pass
+            
+            self._temp_user_data_dir = None  # Not using custom user data dir
             
             # Faster page loads (but keep images and JS enabled for form functionality)
             prefs = {
@@ -148,7 +164,13 @@ class ChromeController:
                         raise
                 except Exception as local_error:
                     # Other error with local driver, log and fall back
-                    logger.warning(f"[CHROME_INIT] ローカルChromeDriverが失敗しました: {str(local_error)}")
+                    error_msg = str(local_error)
+                    logger.warning(f"[CHROME_INIT] ローカルChromeDriverが失敗しました: {error_msg}")
+                    
+                    # Check if it's a Chrome crash error
+                    if "crashed" in error_msg.lower() or "DevToolsActivePort" in error_msg:
+                        logger.warning(f"[CHROME_INIT] Chromeクラッシュを検出 - webdriver-managerで再試行します")
+                    
                     logger.warning(f"[CHROME_INIT] webdriver-managerにフォールバックします...")
                     driver_path = None
                     use_local_driver = False
