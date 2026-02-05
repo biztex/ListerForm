@@ -357,14 +357,13 @@ class FormDetector:
                                 if self._has_contact_form_fields(form_elements):
                                     logger.info(f"[FIND_INQUIRY] 直接URLから発見（フォーム検出）: {cand_current}")
                                     return True, cand_current, f"直接URL: {pattern}"
+                                else:
+                                    logger.debug(f"[FIND_INQUIRY] {cand_current} にフォームはあるが、お問い合わせフォームではない")
                         except Exception as e:
                             logger.debug(f"[FIND_INQUIRY] フォーム検出エラー: {e}")
-                        
-                        # Quick check passed but full heuristic didn't - accept anyway
-                        logger.info(f"[FIND_INQUIRY] 直接URLから発見（簡易チェック）: {cand_current}")
-                        return True, cand_current, f"直接URL: {pattern}"
+                        # Quick check passed but not a contact form - continue searching
                     
-                    logger.debug(f"[FIND_INQUIRY] {cand_current} にフォームが見つかりません")
+                    logger.debug(f"[FIND_INQUIRY] {cand_current} にお問い合わせフォームが見つかりません")
         
         # === STEP 2: Navigate to start URL and check it ===
         logger.info(f"[FIND_INQUIRY] Step2: 開始URLをチェック中...")
@@ -399,12 +398,11 @@ class FormDetector:
                     if self._has_contact_form_fields(form_elements):
                         logger.info(f"[FIND_INQUIRY] 開始ページでフォームを検出！")
                         return True, current_url, "開始ページにフォーム検出"
+                    else:
+                        logger.debug(f"[FIND_INQUIRY] 開始ページにフォームはあるが、お問い合わせフォームではない")
             except Exception as e:
                 logger.debug(f"[FIND_INQUIRY] 開始ページフォーム検出エラー: {e}")
-            
-            # Quick check passed - accept anyway
-            logger.info(f"[FIND_INQUIRY] 開始ページでフォームを検出（簡易）！")
-            return True, current_url, "開始ページにフォーム検出"
+            # Quick check passed but not a contact form - continue searching
         
         # Check for skip request
         if self._is_skip_requested():
@@ -450,14 +448,13 @@ class FormDetector:
                                 if self._has_contact_form_fields(form_elements):
                                     logger.info(f"[FIND_INQUIRY] リンクからフォームを発見: {nav_url}")
                                     return True, nav_url, f"リンクで発見"
+                                else:
+                                    logger.debug(f"[FIND_INQUIRY] {nav_url} にフォームはあるが、お問い合わせフォームではない")
                         except Exception as e:
                             logger.debug(f"[FIND_INQUIRY] リンクフォーム検出エラー: {e}")
-                        
-                        # Quick check passed - accept anyway
-                        logger.info(f"[FIND_INQUIRY] リンクからフォーム発見（簡易）: {nav_url}")
-                        return True, nav_url, f"リンクで発見"
+                        # Quick check passed but not a contact form - continue searching
                     
-                    logger.debug(f"[FIND_INQUIRY] {nav_url} にフォームが見つかりません")
+                    logger.debug(f"[FIND_INQUIRY] {nav_url} にお問い合わせフォームが見つかりません")
         
         # === NOT FOUND ===
         logger.warning(f"[FIND_INQUIRY] お問い合わせページが見つかりませんでした")
