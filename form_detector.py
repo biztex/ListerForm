@@ -341,26 +341,28 @@ class FormDetector:
                         logger.info(f"[FIND_INQUIRY] Googleフォームを発見: {cand_current}")
                         return True, cand_current, f"Googleフォーム"
                     
-                    # ALWAYS verify actual form exists on page (don't trust URL alone!)
-                    # 1) FULL heuristic check - detect actual contact form fields
+                    # FAST CHECK FIRST (JavaScript - no slow element iteration)
+                    # 1) Quick JS check - is there any form on the page?
+                    has_form = False
                     try:
-                        form_elements = self.get_form_fields()
-                        if form_elements and len(form_elements) > 0:
-                            if self._has_contact_form_fields(form_elements):
-                                logger.info(f"[FIND_INQUIRY] 直接URLから発見（フォーム検出）: {cand_current}")
-                                return True, cand_current, f"直接URL: {pattern}"
-                            else:
-                                logger.debug(f"[FIND_INQUIRY] {cand_current} にフォーム要素があるが、お問い合わせフォームではない")
-                    except Exception as e:
-                        logger.debug(f"[FIND_INQUIRY] フォーム検出エラー: {e}")
-                    
-                    # 2) Fallback: quick JS check (if full heuristic didn't find form)
-                    try:
-                        if self._quick_form_check():
-                            logger.info(f"[FIND_INQUIRY] 直接URLから発見（簡易チェック）: {cand_current}")
-                            return True, cand_current, f"直接URL: {pattern}"
+                        has_form = self._quick_form_check()
                     except Exception:
                         pass
+                    
+                    if has_form:
+                        # 2) FULL heuristic check - only if quick check passed
+                        try:
+                            form_elements = self.get_form_fields()
+                            if form_elements and len(form_elements) > 0:
+                                if self._has_contact_form_fields(form_elements):
+                                    logger.info(f"[FIND_INQUIRY] 直接URLから発見（フォーム検出）: {cand_current}")
+                                    return True, cand_current, f"直接URL: {pattern}"
+                        except Exception as e:
+                            logger.debug(f"[FIND_INQUIRY] フォーム検出エラー: {e}")
+                        
+                        # Quick check passed but full heuristic didn't - accept anyway
+                        logger.info(f"[FIND_INQUIRY] 直接URLから発見（簡易チェック）: {cand_current}")
+                        return True, cand_current, f"直接URL: {pattern}"
                     
                     logger.debug(f"[FIND_INQUIRY] {cand_current} にフォームが見つかりません")
         
@@ -382,23 +384,27 @@ class FormDetector:
             logger.info(f"[FIND_INQUIRY] Googleフォームを検出！")
             return True, current_url, "Googleフォーム"
         
-        # Check start page for contact form (ALWAYS verify form exists!)
+        # FAST CHECK FIRST for start page
+        has_form = False
         try:
-            form_elements = self.get_form_fields()
-            if form_elements and len(form_elements) > 0:
-                if self._has_contact_form_fields(form_elements):
-                    logger.info(f"[FIND_INQUIRY] 開始ページでフォームを検出！")
-                    return True, current_url, "開始ページにフォーム検出"
-        except Exception as e:
-            logger.debug(f"[FIND_INQUIRY] 開始ページフォーム検出エラー: {e}")
-        
-        # Fallback: quick JS check for start page
-        try:
-            if self._quick_form_check():
-                logger.info(f"[FIND_INQUIRY] 開始ページでフォームを検出（簡易）！")
-                return True, current_url, "開始ページにフォーム検出"
+            has_form = self._quick_form_check()
         except Exception:
             pass
+        
+        if has_form:
+            # Full heuristic check only if quick check passed
+            try:
+                form_elements = self.get_form_fields()
+                if form_elements and len(form_elements) > 0:
+                    if self._has_contact_form_fields(form_elements):
+                        logger.info(f"[FIND_INQUIRY] 開始ページでフォームを検出！")
+                        return True, current_url, "開始ページにフォーム検出"
+            except Exception as e:
+                logger.debug(f"[FIND_INQUIRY] 開始ページフォーム検出エラー: {e}")
+            
+            # Quick check passed - accept anyway
+            logger.info(f"[FIND_INQUIRY] 開始ページでフォームを検出（簡易）！")
+            return True, current_url, "開始ページにフォーム検出"
         
         # Check for skip request
         if self._is_skip_requested():
@@ -429,24 +435,27 @@ class FormDetector:
                         logger.info(f"[FIND_INQUIRY] Googleフォームを発見: {nav_url}")
                         return True, nav_url, f"Googleフォーム"
                     
-                    # ALWAYS verify actual form exists (don't trust URL alone!)
-                    # 1) FULL heuristic check
+                    # FAST CHECK FIRST for links
+                    has_form = False
                     try:
-                        form_elements = self.get_form_fields()
-                        if form_elements and len(form_elements) > 0:
-                            if self._has_contact_form_fields(form_elements):
-                                logger.info(f"[FIND_INQUIRY] リンクからフォームを発見: {nav_url}")
-                                return True, nav_url, f"リンクで発見"
-                    except Exception as e:
-                        logger.debug(f"[FIND_INQUIRY] リンクフォーム検出エラー: {e}")
-                    
-                    # 2) Fallback: quick JS check
-                    try:
-                        if self._quick_form_check():
-                            logger.info(f"[FIND_INQUIRY] リンクからフォーム発見（簡易）: {nav_url}")
-                            return True, nav_url, f"リンクで発見"
+                        has_form = self._quick_form_check()
                     except Exception:
                         pass
+                    
+                    if has_form:
+                        # Full heuristic check only if quick check passed
+                        try:
+                            form_elements = self.get_form_fields()
+                            if form_elements and len(form_elements) > 0:
+                                if self._has_contact_form_fields(form_elements):
+                                    logger.info(f"[FIND_INQUIRY] リンクからフォームを発見: {nav_url}")
+                                    return True, nav_url, f"リンクで発見"
+                        except Exception as e:
+                            logger.debug(f"[FIND_INQUIRY] リンクフォーム検出エラー: {e}")
+                        
+                        # Quick check passed - accept anyway
+                        logger.info(f"[FIND_INQUIRY] リンクからフォーム発見（簡易）: {nav_url}")
+                        return True, nav_url, f"リンクで発見"
                     
                     logger.debug(f"[FIND_INQUIRY] {nav_url} にフォームが見つかりません")
         
